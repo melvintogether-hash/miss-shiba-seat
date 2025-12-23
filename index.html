@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>MISS SHIBA Café 座位管理</title>
+
+<style>
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #f2f2f2;
+}
+
+header {
+  background: #2f2f2f;
+  color: #fff;
+  padding: 10px;
+  text-align: center;
+}
+
+header h1 {
+  font-size: 18px;
+  margin: 4px 0;
+}
+
+header .status {
+  font-size: 14px;
+  margin-top: 4px;
+}
+
+#addTable {
+  background: #fff;
+  padding: 8px;
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+#addTable button {
+  font-size: 14px;
+  padding: 8px 10px;
+}
+
+#floor {
+  position: relative;
+  height: calc(100vh - 140px);
+  background: #e5e5e5;
+  overflow: hidden;
+}
+
+/* 桌位樣式 */
+.table {
+  position: absolute;
+  background: #ffffff;
+  padding: 6px;
+  box-shadow: 0 2px 6px rgba(0,0,0,.25);
+  touch-action: none;
+  font-size: 13px;
+}
+
+.table.small { width: 100px; height: 100px; border-radius: 50px; }
+.table.medium { width: 130px; height: 130px; border-radius: 14px; }
+.table.bar { width: 170px; height: 80px; border-radius: 10px; }
+
+.table.warning { background: #fff3cd; }
+.table.danger { background: #f8d7da; }
+.table.over { background: #f1b0b7; }
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>🐕 MISS SHIBA Café｜座位管理</h1>
+  <div class="status" id="seatStatus"></div>
+</header>
+
+<div id="addTable">
+  <button onclick="createTable('small')">＋ 2人桌</button>
+  <button onclick="createTable('medium')">＋ 4人桌</button>
+  <button onclick="createTable('bar')">＋ 吧台</button>
+</div>
+
+<div id="floor"></div>
+
+<script>
+let tables = JSON.parse(localStorage.getItem("tables")) || [];
+
+function save() {
+  localStorage.setItem("tables", JSON.stringify(tables));
+}
+
+function createTable(type) {
+  const name = prompt("桌號名稱", "桌");
+  if (!name) return;
+
+  tables.push({
+    id: Date.now(),
+    name,
+    type,
+    x: 20,
+    y: 20,
+    startTime: Date.now(),
+    duration: 90 * 60 * 1000
+  });
+  save();
+  render();
+}
+
+function clearTable(id) {
+  if (!confirm("確定清桌？")) return;
+  tables = tables.filter(t => t.id !== id);
+  save();
+  render();
+}
+
+function addTime(id, min) {
+  const t = tables.find(t => t.id === id);
+  t.duration += min * 60000;
+  save();
+}
+
+function renderStatus() {
+  const used = tables.length;
+  const total = 8; // 👉 可自行改成你店裡的總桌數
+  const free = Math.max(0, total - used);
+
+  document.getElementById("seatStatus").innerText =
+    `使用中：${used} ｜ 空位：${free} ｜ 狀態：${free === 0 ? "🔴 滿席" : "尚有空位"}`;
+}
+
+function render() {
+  renderStatus();
+  const floor = document.getElementById("floor");
+  floor.innerHTML = "";
+
+  tables.forEach(t => {
+    const div = document.createElement("div");
+    div.className = `table ${t.type}`;
+
+    const remain = t.startTime + t.duration - Date.now();
+    if (remain <= 0) div.classList.add("over");
+    else if (remain <= 5 * 60000) div.classList.add("danger");
+    else if (remain <= 15 * 60000) div.classList.add("warning");
+
+    div.style.left = t.x + "px";
+    div.style.top = t.y + "px";
+
+    const start = new Date(t.startTime).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    const min = Math.max(0, Math.floor(remain / 60000));
+    const sec = Math.max(0, Math.floor((remain % 60000) / 1000));
+
+    div.innerHTML = `
+      <strong>${t.name}</strong><br>
+      開桌 ${start}<br>
+      剩餘 ${min}:${sec.toString().padStart(2,"0")}<br>
+      <button onclick="addTime(${t.id},10)">+10</button>
+      <button onclick="addTime(${t.id},30)">+30</button>
+      <button onclick="clearTable(${t.id})">清桌</button>
+    `;
+
+    drag(div, t);
+    floor.appendChild(div);
+  });
+}
+
+function drag(el, t) {
+  let ox, oy;
+  el.addEventListener("touchstart", e => {
+    ox = e.touches[0].clientX - t.x;
+    oy = e.touches[0].clientY - t.y;
+  });
+  el.addEventListener("touchmove", e => {
+    e.preventDefault();
+    t.x = e.touches[0].clientX - ox;
+    t.y = e.touches[0].clientY - oy;
+    el.style.left = t.x + "px";
+    el.style.top = t.y + "px";
+    save();
+  });
+}
+
+setInterval(render, 1000);
+render();
+</script>
+
+</body>
+</html>
