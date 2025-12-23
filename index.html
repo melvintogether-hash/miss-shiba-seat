@@ -26,20 +26,17 @@ header h1 {
 
 header .status {
   font-size: 14px;
-  margin-top: 4px;
 }
 
 #addTable {
   background: #fff;
   padding: 8px;
-  display: flex;
-  gap: 6px;
-  justify-content: center;
+  text-align: center;
 }
 
 #addTable button {
   font-size: 14px;
-  padding: 8px 10px;
+  padding: 8px 14px;
 }
 
 #floor {
@@ -49,23 +46,29 @@ header .status {
   overflow: hidden;
 }
 
-/* 桌位樣式 */
+/* 桌位 */
 .table {
   position: absolute;
+  width: 120px;
+  height: 120px;
+  border-radius: 60px;
   background: #ffffff;
-  padding: 6px;
   box-shadow: 0 2px 6px rgba(0,0,0,.25);
-  touch-action: none;
+  text-align: center;
   font-size: 13px;
+  padding-top: 10px;
+  touch-action: none;
 }
 
-.table.small { width: 100px; height: 100px; border-radius: 50px; }
-.table.medium { width: 130px; height: 130px; border-radius: 14px; }
-.table.bar { width: 170px; height: 80px; border-radius: 10px; }
-
+.table.empty { background: #e8f5e9; }
 .table.warning { background: #fff3cd; }
 .table.danger { background: #f8d7da; }
-.table.over { background: #f1b0b7; }
+.table.over { background: #8b5a2b; color: #fff; } /* 咖啡色 + 文字白色 */
+
+.table button {
+  font-size: 12px;
+  margin: 2px;
+}
 </style>
 </head>
 
@@ -77,42 +80,50 @@ header .status {
 </header>
 
 <div id="addTable">
-  <button onclick="createTable('small')">＋ 2人桌</button>
-  <button onclick="createTable('medium')">＋ 4人桌</button>
-  <button onclick="createTable('bar')">＋ 吧台</button>
+  <button onclick="createTable()">＋ 新增兩人桌</button>
 </div>
 
 <div id="floor"></div>
 
 <script>
 let tables = JSON.parse(localStorage.getItem("tables")) || [];
+const TOTAL_TABLES = 8; // 🔧 改成你實際桌數
 
 function save() {
   localStorage.setItem("tables", JSON.stringify(tables));
 }
 
-function createTable(type) {
-  const name = prompt("桌號名稱", "桌");
+function createTable() {
+  const name = prompt("桌號", "A1");
   if (!name) return;
 
   tables.push({
     id: Date.now(),
     name,
-    type,
     x: 20,
     y: 20,
-    startTime: Date.now(),
-    duration: 90 * 60 * 1000
+    status: "empty",
+    startTime: null,
+    duration: 90 * 60000
   });
   save();
   render();
 }
 
+function seat(id) {
+  const t = tables.find(t => t.id === id);
+  t.status = "using";
+  t.startTime = Date.now();
+  save();
+}
+
 function clearTable(id) {
   if (!confirm("確定清桌？")) return;
-  tables = tables.filter(t => t.id !== id);
+  const t = tables.find(t => t.id === id);
+  t.status = "empty";
+  t.startTime = null;
+  t.duration = 90 * 60000; // reset 用餐時間
   save();
-  render();
 }
 
 function addTime(id, min) {
@@ -122,12 +133,10 @@ function addTime(id, min) {
 }
 
 function renderStatus() {
-  const used = tables.length;
-  const total = 8; // 👉 可自行改成你店裡的總桌數
-  const free = Math.max(0, total - used);
-
+  const used = tables.filter(t => t.status === "using").length;
+  const free = TOTAL_TABLES - used;
   document.getElementById("seatStatus").innerText =
-    `使用中：${used} ｜ 空位：${free} ｜ 狀態：${free === 0 ? "🔴 滿席" : "尚有空位"}`;
+    `使用中：${used} ｜ 空位：${free} ｜ ${free === 0 ? "🔴 滿席" : "尚有空位"}`;
 }
 
 function render() {
@@ -137,29 +146,37 @@ function render() {
 
   tables.forEach(t => {
     const div = document.createElement("div");
-    div.className = `table ${t.type}`;
+    div.className = "table";
 
-    const remain = t.startTime + t.duration - Date.now();
-    if (remain <= 0) div.classList.add("over");
-    else if (remain <= 5 * 60000) div.classList.add("danger");
-    else if (remain <= 15 * 60000) div.classList.add("warning");
+    if (t.status === "empty") {
+      div.classList.add("empty");
+      div.innerHTML = `
+        <strong>${t.name}</strong><br>2人桌<br>
+        <button onclick="seat(${t.id})">入座</button>
+      `;
+    } else {
+      const remain = t.startTime + t.duration - Date.now();
+      if (remain <= 0) div.classList.add("over"); // 倒數結束咖啡色
+      else if (remain <= 5*60000) div.classList.add("danger");
+      else if (remain <= 15*60000) div.classList.add("warning");
+
+      const start = new Date(t.startTime).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+      const min = Math.max(0, Math.floor(remain / 60000));
+      const sec = Math.max(0, Math.floor((remain % 60000) / 1000));
+
+      div.innerHTML = `
+        <strong>${t.name}</strong><br>
+        ${remain <= 0 ? "<div>☕ 已超時</div>" : ""}
+        開桌 ${start}<br>
+        剩餘 ${min}:${sec.toString().padStart(2,"0")}<br>
+        <button onclick="addTime(${t.id},10)">+10</button>
+        <button onclick="addTime(${t.id},30)">+30</button><br>
+        <button onclick="clearTable(${t.id})">清桌</button>
+      `;
+    }
 
     div.style.left = t.x + "px";
     div.style.top = t.y + "px";
-
-    const start = new Date(t.startTime).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-    const min = Math.max(0, Math.floor(remain / 60000));
-    const sec = Math.max(0, Math.floor((remain % 60000) / 1000));
-
-    div.innerHTML = `
-      <strong>${t.name}</strong><br>
-      開桌 ${start}<br>
-      剩餘 ${min}:${sec.toString().padStart(2,"0")}<br>
-      <button onclick="addTime(${t.id},10)">+10</button>
-      <button onclick="addTime(${t.id},30)">+30</button>
-      <button onclick="clearTable(${t.id})">清桌</button>
-    `;
-
     drag(div, t);
     floor.appendChild(div);
   });
